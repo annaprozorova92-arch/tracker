@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Трекер</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#FFF8E1;--card:#FFFFFF;--lemon:#F7E7A0;--sage:#8FAE7E;--sage-soft:#DDE8D2;--ink:#3B2F2A;--muted:#8A7B72;--red:#D98A7C}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Georgia,'Times New Roman',serif;padding:18px 14px 40px}
+h1{font-style:italic;font-weight:400;font-size:28px;margin:4px 0 2px}
+.date{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted);margin-bottom:16px}
+.card{background:var(--card);border-radius:20px;padding:14px;margin-bottom:12px;box-shadow:0 2px 10px rgba(59,47,42,.06)}
+.row{display:flex;align-items:center;gap:10px}
+.emoji{font-size:26px;width:38px;text-align:center}
+.name{flex:1;font-size:17px;font-style:italic}
+.sub{font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);margin-top:2px}
+.ring{width:44px;height:44px}
+.btns{display:flex;gap:8px;margin-top:12px}
+.btn{flex:1;border:none;border-radius:14px;padding:9px 0;font-size:18px;background:var(--bg);cursor:pointer;opacity:.6}
+.btn.on{opacity:1;background:var(--sage-soft);box-shadow:inset 0 0 0 2px var(--sage)}
+.week{display:flex;justify-content:space-between;margin-top:12px;padding:0 4px}
+.dot{width:12px;height:12px;border-radius:50%;background:#EFE9DF}
+.dot.y{background:var(--sage)}.dot.n{background:var(--red)}.dot.s{background:var(--lemon)}
+.sec{font-style:italic;font-size:20px;margin:22px 0 10px}
+.emojis{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-bottom:12px}
+.emojis span{font-size:22px;text-align:center;padding:4px 0;border-radius:10px;cursor:pointer}
+.emojis span.sel{background:var(--lemon)}
+input{width:100%;border:none;border-bottom:1.5px solid var(--sage);background:transparent;font:inherit;font-size:17px;padding:8px 2px;color:var(--ink);outline:none}
+.add{margin-top:14px;width:100%;background:var(--sage);color:#fff;border:none;border-radius:14px;padding:12px;font:inherit;font-size:16px;cursor:pointer}
+.del{background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer;padding:4px}
+.msg{text-align:center;color:var(--muted);font-style:italic;padding:30px 0}
+</style>
+</head>
+<body>
+<h1>мой трекер</h1>
+<div class="date" id="date"></div>
+<div id="list"><div class="msg">загружаю…</div></div>
+
+<div class="sec">новая цель</div>
+<div class="card">
+  <div class="emojis" id="pick"></div>
+  <input id="name" placeholder="например, самомассаж щётками" maxlength="60">
+  <button class="add" id="addBtn">добавить</button>
+</div>
+
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbwfTDLsgzU0eic4XcmOxlJa7lA3PXgvgRQOjz6oWVWPfWzA_y0GOzO9oAbbd0-srC3dGg/exec';
+const EMOJIS = ['🌿','🧘','💧','📖','🏃','🧴','🎨','🌅','📵','🍎','😴','✍️','🧹','🎧','☀️','🌙','🫶','🪴','🧠','💪','🍵','🌸','🐾','🧺','🕯️','🚶‍♀️','🥗','💌','🪞','📝','🌷','🛁'];
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const initData = tg ? tg.initData : '';
+let chosen = EMOJIS[0], state = { habits: [] };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function call(action, extra = {}) {
+  const req = encodeURIComponent(JSON.stringify({ initData, action, ...extra }));
+  return fetch(API + '?req=' + req).then(r => r.json());
+}
+function ring(n) {
+  const r = 18, c = 2 * Math.PI * r;
+  return `<svg class="ring" viewBox="0 0 44 44">
+    <circle cx="22" cy="22" r="${r}" fill="none" stroke="#EFE9DF" stroke-width="5"/>
+    <circle cx="22" cy="22" r="${r}" fill="none" stroke="#8FAE7E" stroke-width="5" stroke-linecap="round"
+      stroke-dasharray="${c * n / 7} ${c}" transform="rotate(-90 22 22)"/>
+    <text x="22" y="26" text-anchor="middle" font-size="10" fill="#3B2F2A" font-family="monospace">${n}/7</text>
+  </svg>`;
+}
+function render() {
+  document.getElementById('date').textContent =
+    new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+  const list = document.getElementById('list');
+  if (!state.habits.length) {
+    list.innerHTML = '<div class="msg">пока пусто, добавь первую цель ниже 🌱</div>';
+    return;
+  }
+  list.innerHTML = state.habits.map((h, i) => {
+    const done = h.week.filter(x => x === 'y').length;
+    return `<div class="card">
+      <div class="row">
+        <div class="emoji">${esc(h.emoji)}</div>
+        <div class="name">${esc(h.name)}<div class="sub">серия ${h.streak} дн.</div></div>
+        ${ring(done)}
+        <button class="del" onclick="removeHabit(${i})" aria-label="удалить">×</button>
+      </div>
+      <div class="btns">
+        <button class="btn ${h.today === 'y' ? 'on' : ''}" onclick="mark(${i},'y')">✅</button>
+        <button class="btn ${h.today === 'n' ? 'on' : ''}" onclick="mark(${i},'n')">❌</button>
+        <button class="btn ${h.today === 's' ? 'on' : ''}" onclick="mark(${i},'s')">⏸</button>
+      </div>
+      <div class="week">${h.week.map(x => `<span class="dot ${x}"></span>`).join('')}</div>
+    </div>`;
+  }).join('');
+}
+async function load() {
+  const res = await call('state');
+  if (res.error) {
+    document.getElementById('list').innerHTML = '<div class="msg">нет доступа 🔒 открой трекер из бота</div>';
+    return;
+  }
+  state = res;
+  render();
+}
+async function mark(i, code) {
+  const h = state.habits[i];
+  await call('set', { name: h.name, code: h.today === code ? '' : code });
+  await load();
+}
+async function removeHabit(i) {
+  const h = state.habits[i];
+  if (!confirm('Удалить «' + h.name + '»?')) return;
+  await call('delete', { name: h.name });
+  await load();
+}
+function renderPick() {
+  document.getElementById('pick').innerHTML = EMOJIS.map(e =>
+    `<span data-e="${e}" class="${e === chosen ? 'sel' : ''}">${e}</span>`).join('');
+}
+document.getElementById('pick').addEventListener('click', ev => {
+  const s = ev.target.closest('span');
+  if (!s) return;
+  chosen = s.dataset.e;
+  renderPick();
+});
+document.getElementById('addBtn').addEventListener('click', async () => {
+  const input = document.getElementById('name');
+  const name = input.value.trim();
+  if (!name) return;
+  await call('add', { name, emoji: chosen });
+  input.value = '';
+  await load();
+});
+renderPick();
+load();
+</script>
+</body>
+</html>
