@@ -95,9 +95,15 @@ function render() {
   }).join('');
 }
 async function load() {
-  const res = await call('state');
+  let res;
+  try {
+    res = await call('state');
+  } catch (e) {
+    document.getElementById('list').innerHTML = '<div class="msg">ошибка сети: ' + esc(String(e)) + '</div>';
+    return;
+  }
   if (res.error) {
-    document.getElementById('list').innerHTML = '<div class="msg">нет доступа 🔒 открой трекер из бота</div>';
+    document.getElementById('list').innerHTML = '<div class="msg">нет доступа 🔒 открой трекер из бота</div><pre style="font-size:11px;white-space:pre-wrap;color:#8A7B72">' + esc(JSON.stringify(res)) + '</pre>';
     return;
   }
   state = res;
